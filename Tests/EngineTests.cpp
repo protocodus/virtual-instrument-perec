@@ -477,6 +477,40 @@ void DirectOutputs()
 
 // Notes on any channel strike; note-offs, a velocity of 0 and other
 // messages do nothing.
+// A Level or Volume moved while a slot rings glides there over 2.5 ms
+// instead of stepping: Volume to 0 a tenth of a second into a kick leaves the
+// output most of its level for the glide's first quarter, then nothing.
+void GainsGlide()
+{
+    constexpr int kAt = 4800, kFrames = 9600;
+    const int lookAhead = Fresh(4)->Latency();
+    const int glide = static_cast<int>(0.0025 * kRate + 0.5);
+    for (const int control : {ControlCount(4) - kDeviceControls + kVolume, static_cast<int>(kLevel)})
+    {
+        auto steady = Fresh(4), moved = Fresh(4);
+        const Audio a = Play(*steady, {{0, 60, 120}}, kFrames);
+        Event change {kAt};
+        change.control = control;
+        change.value = 0.0;
+        const Audio b = Play(*moved, {{0, 60, 120}, change}, kFrames);
+        Check(Same(Audio {{a.left.begin(), a.left.begin() + kAt + lookAhead}, {a.right.begin(), a.right.begin() + kAt + lookAhead}},
+                   Audio {{b.left.begin(), b.left.begin() + kAt + lookAhead}, {b.right.begin(), b.right.begin() + kAt + lookAhead}}),
+              "a glide leaves the samples before it as they were");
+        double kept = 0.0, had = 0.0;
+        for (int i = kAt + lookAhead; i < kAt + lookAhead + glide / 4; ++i)
+        {
+            kept += b.left[static_cast<std::size_t>(i)] * b.left[static_cast<std::size_t>(i)];
+            had += a.left[static_cast<std::size_t>(i)] * a.left[static_cast<std::size_t>(i)];
+        }
+        Check(had > 0.0 && kept > 0.7 * 0.7 * had, "a gain moved to 0 glides instead of stepping");
+        // Only Volume silences everything: the room still rings with what
+        // the slot gave it before its Level fell.
+        if (control != kLevel)
+            Check(Peak(b, static_cast<std::size_t>(kAt + lookAhead + glide), static_cast<std::size_t>(kFrames)) < 1.0e-6,
+                  "the glide ends at its target");
+    }
+}
+
 void MidiInput()
 {
     auto a = Fresh(4);
@@ -588,6 +622,7 @@ int main()
     Partitions();
     KitsAndControls();
     DirectOutputs();
+    GainsGlide();
     MidiInput();
     Bounds();
     std::printf("%s: %d failure%s\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");

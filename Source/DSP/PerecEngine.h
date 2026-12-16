@@ -56,13 +56,13 @@ public:
     void SetRoom(double value01) noexcept
     {
         if (pmath::IsFinite(value01))
-            wet_ = pmath::Clamp(value01, 0.0, 1.0);
+            Glide(wet_, pmath::Clamp(value01, 0.0, 1.0));
     }
     // The output level before the output stage, as a slot's Level.
     void SetVolume(double value01) noexcept
     {
         if (pmath::IsFinite(value01))
-            volume_ = FaderGain(value01);
+            Glide(volume_, FaderGain(value01));
     }
 
     Model SlotModel(int slot) const noexcept { return slot_[slot].model; }
@@ -103,6 +103,26 @@ public:
     }
 
 private:
+    // A gain that moves to a new value along a straight line of kGlideSeconds
+    // once the engine has played, so a Level, Pan, Room or Volume moved
+    // while something rings does not step (a host's automation arrives as
+    // steps, once a block). Set before the first Process, it is there at once.
+    struct Gain
+    {
+        double value = 1.0, target = 1.0, step = 0.0;
+        int remaining = 0;
+        double Next() noexcept
+        {
+            if (remaining > 0 && --remaining == 0)
+                value = target;
+            else if (remaining > 0)
+                value += step;
+            return value;
+        }
+    };
+    static constexpr double kGlideSeconds = 0.0025;
+    void Glide(Gain& gain, double target) noexcept;
+
     struct Cell
     {
         Instrument* object = nullptr;
@@ -119,7 +139,8 @@ private:
         bool stale = false;
         int active = 0;
         Cell cell[2];
-        double left = 1.0, right = 1.0, level = 1.0, pan = 0.5;
+        Gain left, right;
+        double level = 1.0, pan = 0.5;
     };
 
     void Build(int slot, int cell) noexcept;
@@ -137,7 +158,9 @@ private:
     static constexpr int kPreDelay = 1024;
     double preDelay_[kPreDelay] {};
     int preHead_ = 0, preSamples_ = 480;
-    double wet_ = 0.22, volume_ = 1.0;
+    Gain wet_ {0.22, 0.22}, volume_;
+    int glideSamples_ = 120;
+    bool played_ = false;
     protocodus::OutputStage<2> output_;
 };
 

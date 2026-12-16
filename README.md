@@ -55,6 +55,8 @@ WAVs are rendered and committed by hand after a change that alters them.
 - Eight factory kits, each standing alone in its first four slots.
 - Each slot can play on its own output instead of the main mix: after its
   Level and Pan, before the room, Volume and limiter.
+- Level, Pan, Room and Volume moved while something rings glide there over
+  2.5 ms instead of stepping.
 
 ## Downloads
 

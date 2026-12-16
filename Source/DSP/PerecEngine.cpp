@@ -58,6 +58,9 @@ void Engine::Prepare(double sampleRate)
         x = 0.0;
     preHead_ = 0;
     output_.Prepare(fs_);
+    glideSamples_ = pmath::Max(1, static_cast<int>(kGlideSeconds * fs_ + 0.5));
+    // A front end's setup after Prepare takes effect at once again.
+    played_ = false;
 }
 
 void Engine::Release(Cell& cell) noexcept
@@ -128,8 +131,21 @@ void Engine::SetPan(int slot, double value01) noexcept
 
 void Engine::UpdatePan(Slot& s) noexcept
 {
-    s.left = s.level * pmath::Min(1.0, 2.0 * (1.0 - s.pan));
-    s.right = s.level * pmath::Min(1.0, 2.0 * s.pan);
+    Glide(s.left, s.level * pmath::Min(1.0, 2.0 * (1.0 - s.pan)));
+    Glide(s.right, s.level * pmath::Min(1.0, 2.0 * s.pan));
+}
+
+void Engine::Glide(Gain& gain, double target) noexcept
+{
+    gain.target = target;
+    if (!played_ || target == gain.value)
+    {
+        gain.value = target;
+        gain.remaining = 0;
+        return;
+    }
+    gain.remaining = glideSamples_;
+    gain.step = (target - gain.value) / glideSamples_;
 }
 
 int Engine::ResolveSlot(int key) const noexcept
@@ -182,12 +198,14 @@ void Engine::Process(float* left, float* right, int frames) noexcept
 void Engine::Process(float* left, float* right, int frames, float* const* directLeft,
                      float* const* directRight) noexcept
 {
+    played_ = true;
     for (int i = 0; i < frames; ++i)
     {
         double l = 0.0, r = 0.0;
         for (int s = 0; s < slots_; ++s)
         {
             Slot& slot = slot_[s];
+            const double gainLeft = slot.left.Next(), gainRight = slot.right.Next();
             float* const dl = directLeft ? directLeft[s] : nullptr;
             float* const dr = directRight ? directRight[s] : nullptr;
             const bool direct = dl || dr;
@@ -205,13 +223,13 @@ void Engine::Process(float* left, float* right, int frames, float* const* direct
                 // a device without direct outputs renders the same samples.
                 if (direct)
                 {
-                    ownLeft += slot.left * ol;
-                    ownRight += slot.right * orr;
+                    ownLeft += gainLeft * ol;
+                    ownRight += gainRight * orr;
                 }
                 else
                 {
-                    l += slot.left * ol;
-                    r += slot.right * orr;
+                    l += gainLeft * ol;
+                    r += gainRight * orr;
                 }
                 // Every instrument is let go once it has rung out, so a
                 // silent slot costs nothing; the slot's next stroke builds
@@ -231,7 +249,8 @@ void Engine::Process(float* left, float* right, int frames, float* const* direct
         const double late = preDelay_[(preHead_ - preSamples_ + kPreDelay) % kPreDelay];
         double wl = 0.0, wr = 0.0;
         room_.Process(late, wl, wr);
-        std::array<float, 2> frame {static_cast<float>(volume_ * (l + wet_ * wl)), static_cast<float>(volume_ * (r + wet_ * wr))};
+        const double wet = wet_.Next(), volume = volume_.Next();
+        std::array<float, 2> frame {static_cast<float>(volume * (l + wet * wl)), static_cast<float>(volume * (r + wet * wr))};
         output_.Process(frame);
         left[i] = frame[0];
         right[i] = frame[1];
