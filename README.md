@@ -53,6 +53,8 @@ WAVs are rendered and committed by hand after a change that alters them.
 - Four or eight slots on a repeating key map, an empty slot playing the
   filled one before it; per-slot Level and Pan, a drum room and Volume.
 - Eight factory kits, each standing alone in its first four slots.
+- Each slot can play on its own output instead of the main mix: after its
+  Level and Pan, before the room, Volume and limiter.
 
 ## Downloads
 
@@ -101,7 +103,9 @@ hand left on the head (a closed or muted stroke) damps it.
 typical distance for it, with the proximity effect such a mic has, and a
 6 × 5 × 3 m drum room (ProtocodusDSP's `StudioRoom`) behind all of them at
 the Room level. Level and Pan set each slot's place, Volume the whole, and
-the portfolio's output stage limits it at -1.5 dBFS.
+the portfolio's output stage limits it at -1.5 dBFS. A front end can take
+any slot out of the main mix onto its own output, after its Level and Pan and
+before the room, Volume and limiter, so without the limiter's look-ahead.
 
 ```
 key ─▶ slot (or the filled one before it) ─▶ striker on the surface (Hertz contact)

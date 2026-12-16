@@ -176,12 +176,22 @@ int Engine::LiveInstruments() const noexcept
 
 void Engine::Process(float* left, float* right, int frames) noexcept
 {
+    Process(left, right, frames, nullptr, nullptr);
+}
+
+void Engine::Process(float* left, float* right, int frames, float* const* directLeft,
+                     float* const* directRight) noexcept
+{
     for (int i = 0; i < frames; ++i)
     {
         double l = 0.0, r = 0.0;
         for (int s = 0; s < slots_; ++s)
         {
             Slot& slot = slot_[s];
+            float* const dl = directLeft ? directLeft[s] : nullptr;
+            float* const dr = directRight ? directRight[s] : nullptr;
+            const bool direct = dl || dr;
+            double ownLeft = 0.0, ownRight = 0.0;
             for (int k = 0; k < 2; ++k)
             {
                 Cell& c = slot.cell[k];
@@ -191,8 +201,18 @@ void Engine::Process(float* left, float* right, int frames) noexcept
                 c.object->Process(sl, sr);
                 const double ol = c.gain * c.mic[0].Process(sl);
                 const double orr = c.gain * c.mic[1].Process(sr);
-                l += slot.left * ol;
-                r += slot.right * orr;
+                // The main mix adds every cell in turn, as it always has, so
+                // a device without direct outputs renders the same samples.
+                if (direct)
+                {
+                    ownLeft += slot.left * ol;
+                    ownRight += slot.right * orr;
+                }
+                else
+                {
+                    l += slot.left * ol;
+                    r += slot.right * orr;
+                }
                 // Every instrument is let go once it has rung out, so a
                 // silent slot costs nothing; the slot's next stroke builds
                 // its model afresh, which sounds as the old one would have
@@ -201,6 +221,10 @@ void Engine::Process(float* left, float* right, int frames) noexcept
                 if (c.quiet >= kQuietSamples)
                     Release(c);
             }
+            if (dl)
+                dl[i] = static_cast<float>(ownLeft);
+            if (dr)
+                dr[i] = static_cast<float>(ownRight);
         }
         preHead_ = (preHead_ + 1) % kPreDelay;
         preDelay_[preHead_] = 0.5 * (l + r);

@@ -80,6 +80,14 @@ public:
     // channel; everything else is ignored.
     void Midi(const std::uint8_t* bytes, int size) noexcept;
     void Process(float* left, float* right, int frames) noexcept;
+    // As above, with each slot's own output: a slot whose `directLeft` and
+    // `directRight` buffers are given (arrays of Slots() pointers, either
+    // array may be null) leaves the main mix and the room, and is written
+    // there instead, every frame: after its Level and Pan, before the room,
+    // Volume and the output stage, so without the main output's Latency().
+    // A slot with a null buffer plays in the main mix.
+    void Process(float* left, float* right, int frames, float* const* directLeft,
+                 float* const* directRight) noexcept;
     int Latency() const noexcept { return output_.DelaySamples(); }
 
     // Instruments that are sounding or still ringing out, for tests.

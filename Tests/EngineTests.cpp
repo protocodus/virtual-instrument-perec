@@ -415,6 +415,66 @@ void KitsAndControls()
         }
 }
 
+// A slot given its own output leaves the main mix and the room and plays
+// there, dry, after its Level and Pan; the other slots' mix is unchanged.
+void DirectOutputs()
+{
+    constexpr int kFrames = 48000;
+    struct Render
+    {
+        Audio main, own;
+    };
+    // Slot 1 (key 60) on its own output, struck at velocity 120, in blocks
+    // of `block`.
+    const auto play = [](Engine& e, int key, int block) {
+        Render out;
+        for (Audio* a : {&out.main, &out.own})
+        {
+            a->left.assign(kFrames, 0.0f);
+            a->right.assign(kFrames, 0.0f);
+        }
+        e.NoteOn(key, 120);
+        for (int done = 0; done < kFrames; done += block)
+        {
+            const int n = std::min(block, kFrames - done);
+            float* l[Engine::kMaxSlots] {};
+            float* r[Engine::kMaxSlots] {};
+            l[0] = out.own.left.data() + done;
+            r[0] = out.own.right.data() + done;
+            e.Process(out.main.left.data() + done, out.main.right.data() + done, n, l, r);
+        }
+        return out;
+    };
+    auto a = Fresh(4);
+    const Render x = play(*a, 60, 64);
+    Check(Peak(x.own) > 0.01, "direct: slot 1 plays on its own output");
+    Check(Peak(x.main) == 0.0, "direct: slot 1 leaves the main mix and the room");
+
+    auto b = Fresh(4);
+    SetControl(*b, ControlCount(4) - 2, 1.0);
+    SetControl(*b, ControlCount(4) - 1, 0.2);
+    Check(Same(play(*b, 60, 64).own, x.own), "direct: Room and Volume do not reach a direct output");
+
+    auto c = Fresh(4);
+    SetControl(*c, kLevel, 0.4);
+    Check(Peak(play(*c, 60, 64).own) < 0.5 * Peak(x.own), "direct: the slot's Level reaches its output");
+
+    for (int block : {1, 7, 4096})
+    {
+        auto e = Fresh(4);
+        Check(Same(play(*e, 60, block).own, x.own), "direct: block size " + std::to_string(block) + " changes the samples");
+    }
+
+    // Slot 2 (key 61) in the main mix, with slot 1 direct, plays exactly as
+    // it does with no direct outputs at all.
+    auto d = Fresh(4);
+    auto f = Fresh(4);
+    const Render y = play(*d, 61, 64);
+    const Audio z = Play(*f, {{0, 61, 120}}, kFrames);
+    Check(Peak(y.own) == 0.0, "direct: another slot's stroke stays off slot 1's output");
+    Check(Same(y.main, z), "direct: the main mix of the other slots is unchanged");
+}
+
 // Notes on any channel strike; note-offs, a velocity of 0 and other
 // messages do nothing.
 void MidiInput()
@@ -527,6 +587,7 @@ int main()
     ModelChange();
     Partitions();
     KitsAndControls();
+    DirectOutputs();
     MidiInput();
     Bounds();
     std::printf("%s: %d failure%s\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
