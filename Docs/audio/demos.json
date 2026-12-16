@@ -1,0 +1,9 @@
+{
+  "instrument": "Perec",
+  "sample_rate": 48000,
+  "block_frames": 256,
+  "seed": 20261017,
+  "demos": [
+    {"number": 1, "preset": "Init", "file": "01-init.wav", "seconds": 8.925, "peak_dbfs": -6.26805866}
+  ]
+}
