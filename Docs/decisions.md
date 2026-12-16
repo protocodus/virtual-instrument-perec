@@ -7,7 +7,7 @@ choice made by ear is recorded as made by ear.
 ## 2026-12-16 — The metals' bloom may lose energy but never gain it
 
 A measurement settled the mechanism; the one audible change it makes, the
-open hi-hat's tail, is with the owner as an A/B (below).
+open hi-hat's tail, the owner chose by ear (below).
 
 `Perec.ParameterMatrix` found a hi-hat struck at velocity 127 with every
 knob at its top that rang on at a level for a second instead of decaying
@@ -57,8 +57,11 @@ and up to 9 dB in 100 ms windows above, against the shipping cymbal's own
 ends 2 to 8 dB lower half a second after it; the preview barely changes.
 `PerecLevels.h` moved the cymbal's gain by 0.03 dB.
 
-Listening: A (shipping) against B (this fix), one open stroke, the tour and
-the preview, sent to the owner on 2026-12-16. The owner's choice: pending.
+Listening: A (the ring-on hat as first committed) against B (this fix), one
+open stroke, the tour and the preview, sent to the owner on 2026-12-16. The
+owner chose B by ear the same day: the open hat decays. That licenses the
+balance as it stands, for the cymbal and the gong too; it does not make the
+192 kHz figures above a calibration.
 
 ## 2026-12-16 — A damper moved on a ringing mode keeps its amplitude
 
