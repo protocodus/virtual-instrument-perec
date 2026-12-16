@@ -67,7 +67,7 @@ constexpr ModelInfo kModelInfo[kModelCount] = {
      {{"Tune", 0.45, "39 Hz", "78 Hz"},
       {"Muffle", 0.45, "open, boomy", "pillow on the head", true},
       {"Beater", 0.3, "felt", "hard plastic"},
-      {"Reso head", 0.6, "removed", "full head, no port"}}},
+      {"Reso", 0.6, "removed", "full head, no port"}}},
     {"Snare drum", "snare", "Drum kit",
      {{"Tune", 0.5, "loose", "tight"},
       {"Snares", 0.6, "snares off", "loose, long buzz", true},
