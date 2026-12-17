@@ -174,6 +174,8 @@ private:
         // The playing instrument no longer matches the parameters.
         bool stale = false;
         int active = 0;
+        // Objects built for this slot since Prepare (Build's seed).
+        std::uint32_t builds = 0;
         Cell cell[2];
         Gain left, right;
         double level = 1.0, pan = 0.5;

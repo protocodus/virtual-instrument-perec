@@ -26,7 +26,16 @@ constexpr int kQuietSamples = 4800;
 constexpr double kBendSeconds = 0.004;
 constexpr int kBendInterval = 64;
 
-std::uint32_t SlotSeed(int slot) { return 1000u + 77u * static_cast<std::uint32_t>(slot); }
+// An object's seed draws each stroke's small variation of place and
+// force. A slot's first object takes its slot's seed; each later one moves
+// on by the golden-ratio step, since a slot that has rung out is built anew
+// on its next stroke and with the same seed would repeat its first stroke's
+// variation exactly: strokes after a rest came out bit-identical, where the
+// one object the models were chosen on varied every stroke.
+std::uint32_t BuildSeed(int slot, std::uint32_t build)
+{
+    return 1000u + 77u * static_cast<std::uint32_t>(slot) + 0x9E3779B9u * build;
+}
 } // namespace
 
 Engine::Engine(int slots) : slots_(slots == 8 ? 8 : 4)
@@ -58,6 +67,7 @@ void Engine::Prepare(double sampleRate)
         for (Cell& c : slot_[s].cell)
             Release(c);
         slot_[s].stale = false;
+        slot_[s].builds = 0;
     }
     room_.Prepare(kDrumRoom, fs_);
     room_.SetSeparation(0.6);
@@ -91,7 +101,7 @@ void Engine::Build(int slot, int cell) noexcept
     Release(c);
     void* storage = storage_.get() + (static_cast<std::size_t>(slot) * 2 + static_cast<std::size_t>(cell)) * (cellBytes_ / sizeof(double));
     c.object = Construct(s.model, storage);
-    c.object->Prepare(fs_, SlotSeed(slot), s.params, *bessel_);
+    c.object->Prepare(fs_, BuildSeed(slot, s.builds++), s.params, *bessel_);
     c.model = s.model;
     if (bendNow_ != 1.0)
         c.object->Bend(bendNow_);

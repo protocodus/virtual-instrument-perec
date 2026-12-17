@@ -25,12 +25,12 @@ and the woods alone. `Tools/write_preset_midi.py` generates the phrases in
 
 | # | Preset | Demo | Length | Peak |
 | --- | --- | --- | --- | --- |
-| 1 | Studio Kit | [01-studio-kit.wav](Docs/audio/01-studio-kit.wav) | 11.9 s | -4.6 dBFS |
+| 1 | Studio Kit | [01-studio-kit.wav](Docs/audio/01-studio-kit.wav) | 11.9 s | -4.2 dBFS |
 | 2 | Latin | [02-latin.wav](Docs/audio/02-latin.wav) | 11.6 s | -1.5 dBFS |
 | 3 | Middle East | [03-middle-east.wav](Docs/audio/03-middle-east.wav) | 10.9 s | -1.5 dBFS |
 | 4 | India | [04-india.wav](Docs/audio/04-india.wav) | 10.5 s | -3.3 dBFS |
 | 5 | Asia | [05-asia.wav](Docs/audio/05-asia.wav) | 11.3 s | -1.5 dBFS |
-| 6 | Africa and the Americas | [06-africa-and-the-americas.wav](Docs/audio/06-africa-and-the-americas.wav) | 10.2 s | -5.2 dBFS |
+| 6 | Africa and the Americas | [06-africa-and-the-americas.wav](Docs/audio/06-africa-and-the-americas.wav) | 10.2 s | -5.6 dBFS |
 | 7 | Metals | [07-metals.wav](Docs/audio/07-metals.wav) | 10.6 s | -7.8 dBFS |
 | 8 | Woods | [08-woods.wav](Docs/audio/08-woods.wav) | 11.2 s | -2.2 dBFS |
 
@@ -43,6 +43,15 @@ Tools/update_readme_blocks.py demos --readme README.md --manifest
 WAVs are rendered and committed by hand after a change that alters them.
 
 ## Version history
+
+### 0.2.1 — 2026-12-17 — strokes after a rest vary again
+
+- A slot that had rung out was built again for its next stroke with the
+  same seed, so every stroke after a rest repeated the first one's small
+  variation of place and force exactly. Each new object now draws its own,
+  as strokes on the prototype the models were chosen on did. A slot's
+  first object is unchanged; every demo changes from its first rest or
+  knob change on.
 
 ### 0.2.0 — 2026-12-17 — the wheels, and velocity and the mod wheel on every knob
 

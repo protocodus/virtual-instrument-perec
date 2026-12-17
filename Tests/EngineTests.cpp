@@ -157,6 +157,15 @@ double Peak(const Audio& a, std::size_t from = 0, std::size_t to = std::numeric_
 
 // The largest difference between two renders over [from, to), in dB of
 // b's peak there; -400 when they are identical.
+// RMS of both channels, dB.
+double LevelDb(const Audio& a)
+{
+    double sum = 0.0;
+    for (std::size_t i = 0; i < a.left.size(); ++i)
+        sum += static_cast<double>(a.left[i]) * a.left[i] + static_cast<double>(a.right[i]) * a.right[i];
+    return 10.0 * std::log10(sum / (2.0 * static_cast<double>(a.left.size())) + 1e-30);
+}
+
 double DifferenceDb(const Audio& a, const Audio& b, std::size_t from, std::size_t to)
 {
     double diff = 0.0;
@@ -394,13 +403,27 @@ void ModelChange()
     Check(Peak(silent) < 0.01, "every slot empty: a key strikes nothing");
 
     // A slot that has rung out costs nothing until struck, and its next
-    // stroke sounds as the first did.
+    // strokes are the same instrument's, each with its own small variation
+    // of place and force, as strokes on one object vary. This held them
+    // bit-identical until 0.2.1: every stroke after a rest then repeated the
+    // first one exactly, where the prototype the models were chosen on varied
+    // them (the slot's object was built again with the same seed).
     auto quiet = Fresh(4);
     const Audio first = Play(*quiet, {{0, 60, 100}}, 24000);
-    Play(*quiet, {}, 10 * 48000);
-    Check(quiet->LiveInstruments() == 0, "a kick that has rung out is let go");
-    Check(DifferenceDb(Play(*quiet, {{0, 60, 100}}, 24000), first, 0, 24000) < -100.0,
-          "a slot built again sounds as it did");
+    Audio again[2];
+    for (Audio& stroke : again)
+    {
+        Play(*quiet, {}, 10 * 48000);
+        Check(quiet->LiveInstruments() == 0, "a kick that has rung out is let go");
+        stroke = Play(*quiet, {{0, 60, 100}}, 24000);
+        // The stroke's velocity varies by 3 % at most, about 0.3 dB.
+        Check(std::fabs(LevelDb(stroke) - LevelDb(first)) < 1.0, "a slot built again plays the same drum");
+    }
+    Check(DifferenceDb(again[0], first, 0, 24000) > -60.0 && DifferenceDb(again[1], again[0], 0, 24000) > -60.0,
+          "strokes after a rest vary as strokes on one object do");
+    auto twin = Fresh(4);
+    Check(DifferenceDb(Play(*twin, {{0, 60, 100}}, 24000), first, 0, 24000) < -100.0,
+          "a fresh engine plays its first stroke as before");
 
     // Emptied while ringing, a knob changed, then the model back: the next
     // stroke is built with the knob, not the old object struck again.
@@ -416,7 +439,13 @@ void ModelChange()
     f->SetModel(0, Model::Empty);
     f->SetParam(0, 1, 0.9);
     f->SetModel(0, Model::Tom);
+    // g's stroke is its slot's second object too, so both draw the same
+    // variation: its first has rung out and been let go before.
     g->SetParam(0, 1, 0.9);
+    Play(*g, {{0, 60, 100}}, 2400);
+    for (int wait = 0; wait < 30 && g->LiveInstruments() > 0; ++wait)
+        Play(*g, {}, 48000);
+    Check(g->LiveInstruments() == 0, "a tom that has rung out is let go");
     const Audio fa = Play(*f, {{48000, 60, 100}}, 96000);
     const Audio ga = Play(*g, {{48000 + 2400, 60, 100}}, 96000 + 2400);
     Audio gs;
