@@ -49,6 +49,9 @@ public:
         fs_ = sampleRate;
         dt_ = 1.0 / sampleRate;
         directCoef_ = 1.0 - pmath::Exp(-pmath::kTwoPi * 4000.0 / sampleRate);
+        // A new object starts unbent; ClearModes keeps the bend, so an object
+        // rebuilt in place stays at the player's pitch.
+        bend_ = 1.0;
         ClearModes();
     }
 
@@ -184,13 +187,26 @@ public:
         if (ratio == tune_)
             return;
         tune_ = ratio;
-        ApplyRatio(tune_ * ratio_, false);
+        ApplyRatio(tune_ * ratio_ * bend_, false);
+        nlHistory_ = 0;
+    }
+    // The player's pitch bend: scales every mode of the ringing object on
+    // top of its tuning and glide, keeping each mode's phase and amplitude,
+    // as a hand pressing the head does. The nonlinear bound follows it, so
+    // a bent-up plate stays as stable as its own tuning.
+    void Bend(double ratio) noexcept
+    {
+        if (ratio == bend_)
+            return;
+        bend_ = ratio;
+        ApplyRatio(tune_ * ratio_ * bend_, false);
+        BoundNonlinear();
         nlHistory_ = 0;
     }
     // Recomputes the per-mode gains after modes, hits or tuning change.
     void Finalize() noexcept
     {
-        ApplyRatio(tune_ * ratio_, true);
+        ApplyRatio(tune_ * ratio_ * bend_, true);
         BoundNonlinear();
     }
 
@@ -408,7 +424,7 @@ public:
                 if (pmath::Abs(target - ratio_) > 1.0e-6)
                 {
                     ratio_ = target;
-                    ApplyRatio(tune_ * ratio_, false);
+                    ApplyRatio(tune_ * ratio_ * bend_, false);
                     nlHistory_ = 0;
                 }
             }
@@ -427,7 +443,7 @@ public:
                     if (ratio_ != 1.0)
                     {
                         ratio_ = 1.0;
-                        ApplyRatio(tune_, false);
+                        ApplyRatio(tune_ * bend_, false);
                     }
                 }
             }
@@ -455,7 +471,7 @@ private:
             nlMode_[k] = coupled;
             if (!coupled)
                 continue;
-            const double w = pmath::Min(w0_[k] * tune_ * stretch, 0.47 * pmath::kTwoPi);
+            const double w = pmath::Min(w0_[k] * tune_ * bend_ * stretch, 0.47 * pmath::kTwoPi);
             margin = pmath::Min(margin, 2.0 * r_[k] * pmath::Cos(w) + 1.0 + r_[k] * r_[k]);
         }
         const double share = 0.5 * pmath::Max(margin, 0.0) / projections_;
@@ -622,7 +638,7 @@ private:
     double fs_ = 48000.0, dt_ = 1.0 / 48000.0;
     int count_ = 0, projections_ = 0, counter_ = 0, sleepCounter_ = 0;
     bool sleeping_ = true, hasInput_ = false;
-    double kappa_ = 0.0, maxRatio_ = 1.5, ratio_ = 1.0, tune_ = 1.0;
+    double kappa_ = 0.0, maxRatio_ = 1.5, ratio_ = 1.0, tune_ = 1.0, bend_ = 1.0;
     double nlGain_ = 0.0, pressureSign_ = 1.0, lastForce_ = 0.0;
     double nlSaturation_[kProjections] {};
     // The energy account of the coupling's explicit step: the last two

@@ -17,6 +17,15 @@ constexpr protocodus::dsp::reverbs::Room kDrumRoom {6.0, 5.0, 3.0, 0.45};
 constexpr double kQuiet = 1.0e-7;
 constexpr int kQuietSamples = 4800;
 
+// The bend glides to the wheel with this time constant, smooth under a
+// host's once-a-block steps and quick enough to follow a hand, retuning
+// every mode a step every kBendInterval samples (1.3 ms at 48 kHz, too
+// short to hear as steps). A moving wheel then costs about a tenth more
+// CPU on the heaviest kits; a step every 16 samples cost two fifths
+// (development container, 2026-12-17). A wheel held still costs nothing.
+constexpr double kBendSeconds = 0.004;
+constexpr int kBendInterval = 64;
+
 std::uint32_t SlotSeed(int slot) { return 1000u + 77u * static_cast<std::uint32_t>(slot); }
 } // namespace
 
@@ -29,7 +38,7 @@ Engine::Engine(int slots) : slots_(slots == 8 ? 8 : 4)
     bessel_->Compute();
     for (int s = 0; s < kMaxSlots; ++s)
         for (int p = 0; p < kParams; ++p)
-            slot_[s].params[p] = 0.5;
+            slot_[s].knob[p] = slot_[s].params[p] = 0.5;
 }
 
 Engine::~Engine()
@@ -59,6 +68,9 @@ void Engine::Prepare(double sampleRate)
     preHead_ = 0;
     output_.Prepare(fs_);
     glideSamples_ = pmath::Max(1, static_cast<int>(kGlideSeconds * fs_ + 0.5));
+    bendCoef_ = 1.0 - pmath::Exp(-kBendInterval / (fs_ * kBendSeconds));
+    bendNow_ = bendTarget_;
+    bendClock_ = 0;
     // A front end's setup after Prepare takes effect at once again.
     played_ = false;
 }
@@ -81,6 +93,8 @@ void Engine::Build(int slot, int cell) noexcept
     c.object = Construct(s.model, storage);
     c.object->Prepare(fs_, SlotSeed(slot), s.params, *bessel_);
     c.model = s.model;
+    if (bendNow_ != 1.0)
+        c.object->Bend(bendNow_);
     c.gain = kLevelGain[static_cast<int>(s.model)];
     for (CloseMic& m : c.mic)
     {
@@ -100,39 +114,116 @@ void Engine::SetParam(int slot, int param, double value01) noexcept
 {
     if (slot < 0 || slot >= slots_ || param < 0 || param >= kParams || !pmath::IsFinite(value01))
         return;
-    Slot& s = slot_[slot];
-    const double v = pmath::Clamp(value01, 0.0, 1.0);
-    if (v == s.params[param])
-        return;
-    s.params[param] = v;
-    // An instrument of another model (the slot was emptied or changed and
-    // not struck since) is never struck again unless the model comes back:
-    // then it must be built anew with these parameters.
-    Cell& c = s.cell[s.active];
-    if (!c.object || c.model != s.model || s.stale || !c.object->Update(s.params))
-        s.stale = true;
+    slot_[slot].knob[param] = pmath::Clamp(value01, 0.0, 1.0);
+    Modulate(slot);
 }
 
 void Engine::SetLevel(int slot, double value01) noexcept
 {
     if (slot < 0 || slot >= slots_ || !pmath::IsFinite(value01))
         return;
-    slot_[slot].level = FaderGain(value01);
-    UpdatePan(slot_[slot]);
+    slot_[slot].levelSet = pmath::Clamp(value01, 0.0, 1.0);
+    Modulate(slot);
 }
 
 void Engine::SetPan(int slot, double value01) noexcept
 {
     if (slot < 0 || slot >= slots_ || !pmath::IsFinite(value01))
         return;
-    slot_[slot].pan = pmath::Clamp(value01, 0.0, 1.0);
-    UpdatePan(slot_[slot]);
+    slot_[slot].panSet = pmath::Clamp(value01, 0.0, 1.0);
+    Modulate(slot);
 }
 
-void Engine::UpdatePan(Slot& s) noexcept
+void Engine::SetVelocityAmount(int slot, int target, double amount) noexcept
 {
-    Glide(s.left, s.level * pmath::Min(1.0, 2.0 * (1.0 - s.pan)));
-    Glide(s.right, s.level * pmath::Min(1.0, 2.0 * s.pan));
+    if (slot < 0 || slot >= slots_ || target < 0 || target >= kTargets || !pmath::IsFinite(amount))
+        return;
+    slot_[slot].vel[target] = pmath::Clamp(amount, -1.0, 1.0);
+    Modulate(slot);
+}
+
+void Engine::SetModAmount(int slot, int target, double amount) noexcept
+{
+    if (slot < 0 || slot >= slots_ || target < 0 || target >= kTargets || !pmath::IsFinite(amount))
+        return;
+    slot_[slot].mod[target] = pmath::Clamp(amount, -1.0, 1.0);
+    Modulate(slot);
+}
+
+void Engine::SetModWheel(double value01) noexcept
+{
+    if (!pmath::IsFinite(value01))
+        return;
+    const double v = pmath::Clamp(value01, 0.0, 1.0);
+    if (v == wheel_)
+        return;
+    wheel_ = v;
+    for (int s = 0; s < slots_; ++s)
+        Modulate(s);
+}
+
+void Engine::SetPitchBend(double bipolar) noexcept
+{
+    if (!pmath::IsFinite(bipolar))
+        return;
+    bendTarget_ = pmath::Exp(pmath::Clamp(bipolar, -1.0, 1.0) * kBendSemitones / 12.0 * 0.69314718055994531);
+    if (!played_ && bendNow_ != bendTarget_)
+    {
+        bendNow_ = bendTarget_;
+        ApplyBend();
+    }
+}
+
+void Engine::ApplyBend() noexcept
+{
+    for (int s = 0; s < slots_; ++s)
+        for (Cell& c : slot_[s].cell)
+            if (c.object)
+                c.object->Bend(bendNow_);
+}
+
+void Engine::Modulate(int slot, bool stroke) noexcept
+{
+    Slot& s = slot_[slot];
+    const auto played = [&](double set, int target) {
+        return pmath::Clamp(set + s.vel[target] * s.velocity + s.mod[target] * wheel_, 0.0, 1.0);
+    };
+    bool changed = false;
+    for (int p = 0; p < kParams; ++p)
+    {
+        const double v = played(s.knob[p], p);
+        changed = changed || v != s.params[p];
+        s.params[p] = v;
+    }
+    // An instrument of another model (the slot was emptied or changed and
+    // not struck since) is never struck again unless the model comes back:
+    // then it must be built anew with these parameters.
+    if (changed)
+    {
+        Cell& c = s.cell[s.active];
+        if (!c.object || c.model != s.model || s.stale || !c.object->Update(s.params))
+            s.stale = true;
+    }
+    const double level = FaderGain(played(s.levelSet, kLevelTarget)), pan = played(s.panSet, kPanTarget);
+    if (level != s.level || pan != s.pan)
+    {
+        s.level = level;
+        s.pan = pan;
+        UpdatePan(s, stroke);
+    }
+}
+
+void Engine::UpdatePan(Slot& s, bool stroke) noexcept
+{
+    const double left = s.level * pmath::Min(1.0, 2.0 * (1.0 - s.pan)), right = s.level * pmath::Min(1.0, 2.0 * s.pan);
+    if (stroke)
+    {
+        s.left = Gain {left, left};
+        s.right = Gain {right, right};
+        return;
+    }
+    Glide(s.left, left);
+    Glide(s.right, right);
 }
 
 void Engine::Glide(Gain& gain, double target) noexcept
@@ -166,19 +257,38 @@ void Engine::NoteOn(int key, int velocity) noexcept
     if (s < 0 || velocity <= 0)
         return;
     Slot& slot = slot_[s];
+    // The stroke's velocity moves the targets that follow it before it lands.
+    slot.velocity = pmath::Clamp(velocity / 127.0, 0.0, 1.0);
+    Modulate(s, true);
     if (slot.stale || slot.cell[slot.active].model != slot.model)
     {
         slot.active ^= 1;
         Build(s, slot.active);
         slot.stale = false;
     }
-    slot.cell[slot.active].object->Strike(pmath::Clamp(velocity / 127.0, 0.0, 1.0));
+    slot.cell[slot.active].object->Strike(slot.velocity);
 }
 
 void Engine::Midi(const std::uint8_t* bytes, int size) noexcept
 {
-    if (size >= 3 && (bytes[0] & 0xF0) == 0x90)
-        NoteOn(bytes[1] & 0x7F, bytes[2] & 0x7F);
+    if (size < 3)
+        return;
+    switch (bytes[0] & 0xF0)
+    {
+    case 0x90: NoteOn(bytes[1] & 0x7F, bytes[2] & 0x7F); break;
+    case 0xB0:
+        if ((bytes[1] & 0x7F) == 1)
+            SetModWheel((bytes[2] & 0x7F) / 127.0);
+        break;
+    case 0xE0:
+    {
+        // 14 bits, 8192 at rest; both ends reach the full two semitones.
+        const int value = (bytes[1] & 0x7F) | (bytes[2] & 0x7F) << 7;
+        SetPitchBend(value < 8192 ? (value - 8192) / 8192.0 : (value - 8192) / 8191.0);
+        break;
+    }
+    default: break;
+    }
 }
 
 int Engine::LiveInstruments() const noexcept
@@ -201,6 +311,14 @@ void Engine::Process(float* left, float* right, int frames, float* const* direct
     played_ = true;
     for (int i = 0; i < frames; ++i)
     {
+        if (bendNow_ != bendTarget_ && ++bendClock_ >= kBendInterval)
+        {
+            bendClock_ = 0;
+            bendNow_ += bendCoef_ * (bendTarget_ - bendNow_);
+            if (pmath::Abs(bendTarget_ - bendNow_) < 1.0e-6)
+                bendNow_ = bendTarget_;
+            ApplyBend();
+        }
         double l = 0.0, r = 0.0;
         for (int s = 0; s < slots_; ++s)
         {

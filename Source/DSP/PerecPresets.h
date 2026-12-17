@@ -118,7 +118,8 @@ constexpr Kit kKits[] = {
 constexpr int kKitCount = static_cast<int>(sizeof kKits / sizeof kKits[0]);
 
 // The normalised position of every control of a `slots`-slot device playing
-// `kit`: its first `slots` slots, then its room and volume.
+// `kit`: its first `slots` slots, then its room and volume, then the
+// slots' amounts.
 inline void KitControls(const Kit& kit, int slots, double* out) noexcept
 {
     for (int s = 0; s < slots; ++s)
@@ -136,6 +137,9 @@ inline void KitControls(const Kit& kit, int slots, double* out) noexcept
     }
     out[slots * kPerSlot + kRoom] = kit.room;
     out[slots * kPerSlot + kVolume] = kit.volume;
+    // No factory kit moves anything with velocity or the mod wheel.
+    for (int i = AmountBase(slots); i < ControlCount(slots); ++i)
+        out[i] = kDefaultAmount;
 }
 
 // Setup or real time: plays `kit` on the engine's slots.

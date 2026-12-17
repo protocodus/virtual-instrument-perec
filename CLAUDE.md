@@ -6,13 +6,15 @@ This is Perec's canonical repository: a physically modelled percussion
 instrument whose 24 models and the slotted engine that plays them live in
 `Source/DSP/`. There is no JUCE plug-in, editor or release yet: Perec is a
 Rack-first instrument (standard P4), so `Source/` holds only `DSP/`, ready
-for a plug-in to be added beside it. Its Reason Rack Extensions, Perec 4 and
-Perec 8, live in the private `protocodus/reason-rack-extensions` repository
-as thin adapters that mount this repository as a pinned submodule and
-compile `Source/DSP/PerecEngine.cpp` and `PerecInstruments.cpp` directly.
-DSP and playing-model changes land here first; the Rack pin then advances.
-Reason property mapping, MIDI/CV, routing, host latency, patches and panels
-stay in the adapters.
+for a plug-in to be added beside it. Its Reason Rack Extension, Perec 4
+(owner, 2026-12-17: four slots only), lives in the private
+`protocodus/reason-rack-extensions` repository as a thin adapter that mounts
+this repository as a pinned submodule and compiles
+`Source/DSP/PerecEngine.cpp` and `PerecInstruments.cpp` directly; the engine
+keeps its eight-slot form for the demos and the tests. DSP and
+playing-model changes land here first; the Rack pin then advances. Reason
+property mapping, MIDI/CV, routing, host latency, patches and panels stay in
+the adapter.
 
 Repository layout, naming, CI, versions and the `Docs/` taxonomy follow the
 Protocodus portfolio standard kept in the project, not in this repository;
@@ -219,8 +221,8 @@ ctest --test-dir build-dsp -L unit --output-on-failure
 ```
 
 Every test is `Perec.<Suite>`: `Engine` (the key map, every knob against its
-`ringing` flag, model changes, block partitions, kits, MIDI, odd rates and no
-allocation), `ParameterReach` (every control of the eight-slot device changed
+`ringing` flag, model changes, block partitions, kits, MIDI, the pitch
+wheel, velocity and mod wheel amounts, odd rates and no allocation), `ParameterReach` (every control of the eight-slot device changed
 while a chord is held and twice more by automation after long play,
 `PerecParameterMatrixTests --reach`; `--case <control id>` runs one, and the
 rules and their reasons are `ReachFor` in `Tests/ParameterMatrixTests.cpp`),

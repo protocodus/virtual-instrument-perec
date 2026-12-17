@@ -13,6 +13,20 @@
 // rings out; every other parameter reaches the ringing object at once. An
 // instrument that has rung out below -140 dBFS is let go, so a silent slot
 // costs nothing, and its next stroke builds it afresh.
+//
+// Each of a slot's six targets (its four knobs, Level and Pan) can follow
+// the velocity of the slot's last stroke and the mod wheel, as a mod matrix
+// adds its sources:
+//
+//   knob + vel * velocity + mod * wheel,   held to 0..1,
+//
+// with velocity (MIDI's over 127) and the wheel from 0 to 1 and the amounts
+// from -1 to 1, so at rest the knob plays as set. A knob moved that way
+// acts as if turned by hand: on the ringing object or from the next stroke,
+// as PerecModels.h says. Level and Pan moved by a stroke's velocity take
+// that stroke's value at once, so its attack is not heard at the last
+// stroke's level; moved any other way, they glide. The pitch wheel bends
+// every slot, ringing or not, by up to two semitones.
 // Nothing here allocates after construction.
 
 #include "PerecInstruments.h"
@@ -30,6 +44,11 @@ class Engine
 {
 public:
     static constexpr int kMaxSlots = 8;
+    // A slot's modulation targets: its knobs, then Level and Pan.
+    static constexpr int kTargets = kParams + 2;
+    static constexpr int kLevelTarget = kParams, kPanTarget = kParams + 1;
+    // The pitch wheel's range either way: MIDI's customary default.
+    static constexpr double kBendSemitones = 2.0;
 
     // Setup: `slots` is 4 or 8. Allocates every slot's two instruments
     // (about 2 MB a slot) and computes the Bessel table.
@@ -65,8 +84,19 @@ public:
             Glide(volume_, FaderGain(value01));
     }
 
+    // How far target `target` (kTargets) of `slot` follows the stroke's
+    // velocity and the mod wheel: -1 to 1 of the target's whole range.
+    void SetVelocityAmount(int slot, int target, double amount) noexcept;
+    void SetModAmount(int slot, int target, double amount) noexcept;
+    // The performance wheels. Mod wheel: 0 to 1. Pitch bend: -1 (two
+    // semitones down) to 1 (two up), 0 at rest; it glides over a few
+    // milliseconds, so a host's steps do not click.
+    void SetModWheel(double value01) noexcept;
+    void SetPitchBend(double bipolar) noexcept;
+
     Model SlotModel(int slot) const noexcept { return slot_[slot].model; }
-    double Param(int slot, int param) const noexcept { return slot_[slot].params[param]; }
+    // A knob as set, before velocity and the mod wheel move it.
+    double Param(int slot, int param) const noexcept { return slot_[slot].knob[param]; }
 
     int KeySlot(int key) const noexcept { return ((key % 12) + 12) % 12 % slots_; }
     // The slot a key plays: its own, or the nearest filled one before it;
@@ -76,8 +106,9 @@ public:
     // A stroke: velocity 1 to 127 (outside it, clamped; 0 plays nothing).
     // A stroke has no note-off: every model rings out as struck.
     void NoteOn(int key, int velocity) noexcept;
-    // A MIDI message as a host hands it over: note-ons strike, on any
-    // channel; everything else is ignored.
+    // A MIDI message as a host hands it over, on any channel: note-ons
+    // strike, pitch bend bends, CC 1 is the mod wheel; everything else is
+    // ignored.
     void Midi(const std::uint8_t* bytes, int size) noexcept;
     void Process(float* left, float* right, int frames) noexcept;
     // As above, with each slot's own output: a slot whose `directLeft` and
@@ -134,7 +165,12 @@ private:
     struct Slot
     {
         Model model = Model::Empty;
-        double params[kParams] {};
+        // As set; as played (after velocity and the mod wheel).
+        double knob[kParams] {}, params[kParams] {};
+        double levelSet = 0.75, panSet = 0.5;
+        double vel[kTargets] {}, mod[kTargets] {};
+        // The last stroke's velocity, 0 to 1; none before the first.
+        double velocity = 0.0;
         // The playing instrument no longer matches the parameters.
         bool stale = false;
         int active = 0;
@@ -145,7 +181,12 @@ private:
 
     void Build(int slot, int cell) noexcept;
     void Release(Cell& cell) noexcept;
-    void UpdatePan(Slot& slot) noexcept;
+    // Moves the slot's gains to its Level and Pan: at once for a stroke,
+    // else in a glide.
+    void UpdatePan(Slot& slot, bool stroke = false) noexcept;
+    // Plays the slot's targets as velocity and the mod wheel move them.
+    void Modulate(int slot, bool stroke = false) noexcept;
+    void ApplyBend() noexcept;
 
     int slots_ = 4;
     double fs_ = 48000.0;
@@ -161,6 +202,9 @@ private:
     Gain wet_ {0.22, 0.22}, volume_;
     int glideSamples_ = 120;
     bool played_ = false;
+    double wheel_ = 0.0;
+    double bendNow_ = 1.0, bendTarget_ = 1.0, bendCoef_ = 1.0;
+    int bendClock_ = 0;
     protocodus::OutputStage<2> output_;
 };
 

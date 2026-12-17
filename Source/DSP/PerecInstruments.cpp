@@ -170,6 +170,14 @@ public:
         return true;
     }
 
+    void Bend(double ratio) override
+    {
+        top_.modes.Bend(ratio);
+        bottom_.modes.Bend(ratio);
+        port_.modes.Bend(ratio);
+        shell_.modes.Bend(ratio);
+    }
+
     void Process(double& left, double& right) override
     {
         if (squeezeNow_ != d_.squeeze && ++squeezeClock_ >= kRetuneInterval)
@@ -940,6 +948,12 @@ public:
         return true;
     }
 
+    void Bend(double ratio) override
+    {
+        plate_.modes.Bend(ratio);
+        bottom_.modes.Bend(ratio);
+    }
+
     void Strike(double velocity) override
     {
         const int s = next_;
@@ -1287,6 +1301,13 @@ public:
 
     bool Update(const double* p) override { return Set(p, false); }
 
+    void Bend(double ratio) override
+    {
+        modes_.Bend(ratio);
+        back_.Bend(ratio);
+        air_.Bend(ratio);
+    }
+
     void Strike(double velocity) override
     {
         const int s = next_;
@@ -1612,6 +1633,7 @@ public:
     {
         fs_ = fs;
         noise_.Seed(seed * 23u + 9u);
+        bend_ = 1.0;
         Update(p);
     }
 
@@ -1624,18 +1646,9 @@ public:
         stroke_ = static_cast<int>(LogLerp(0.025, 0.16, p[1]) * fs_);
         // The same arm energy spread over a longer stroke: longer, not louder.
         push_ = 0.004 * 0.058 * fs_ / stroke_;
-        const double scale = LogLerp(1.35, 0.72, p[3]);
-        const double shell = p[2];
-        // Plastic egg, wood, metal tube: centre (Hz), Q, gain.
-        const double plastic[3][3] = {{4300.0, 1.6, 1.0}, {7200.0, 2.0, 0.6}, {2600.0, 1.4, 0.3}};
-        const double metal[3][3] = {{6200.0, 9.0, 1.0}, {9400.0, 12.0, 0.7}, {3300.0, 7.0, 0.4}};
-        for (int i = 0; i < 3; ++i)
-        {
-            const double hz = pmath::Min(LogLerp(plastic[i][0], metal[i][0], shell) * scale, 0.45 * fs_);
-            const double q = LogLerp(plastic[i][1], metal[i][1], shell);
-            band_[i].SetCoefficients(pfilt::Design(pfilt::Shape::BandPass, hz, q, 0.0, fs_));
-            gain_[i] = Lerp(plastic[i][2], metal[i][2], shell);
-        }
+        scale_ = LogLerp(1.35, 0.72, p[3]);
+        shell_ = p[2];
+        Bands();
         // Each grain's click: a burst of a few tenths of a millisecond.
         soundDecay_ = pmath::Exp(-1.0 / (fs_ * LogLerp(0.0004, 0.0009, p[3])));
         systemDecay_ = pmath::Exp(-1.0 / (fs_ * LogLerp(0.03, 0.07, p[1])));
@@ -1646,6 +1659,15 @@ public:
     {
         velocity_ = pmath::Clamp(velocity, 0.0, 1.0);
         position_ = 0;
+    }
+
+    // The shell's resonances are the shaker's only tuning.
+    void Bend(double ratio) override
+    {
+        if (ratio == bend_)
+            return;
+        bend_ = ratio;
+        Bands();
     }
 
     void Process(double& left, double& right) override
@@ -1683,8 +1705,23 @@ public:
     }
 
 private:
+    void Bands() noexcept
+    {
+        // Plastic egg, wood, metal tube: centre (Hz), Q, gain.
+        const double plastic[3][3] = {{4300.0, 1.6, 1.0}, {7200.0, 2.0, 0.6}, {2600.0, 1.4, 0.3}};
+        const double metal[3][3] = {{6200.0, 9.0, 1.0}, {9400.0, 12.0, 0.7}, {3300.0, 7.0, 0.4}};
+        for (int i = 0; i < 3; ++i)
+        {
+            const double hz = pmath::Min(LogLerp(plastic[i][0], metal[i][0], shell_) * scale_ * bend_, 0.45 * fs_);
+            const double q = LogLerp(plastic[i][1], metal[i][1], shell_);
+            band_[i].SetCoefficients(pfilt::Design(pfilt::Shape::BandPass, hz, q, 0.0, fs_));
+            gain_[i] = Lerp(plastic[i][2], metal[i][2], shell_);
+        }
+    }
+
     double fs_ = 48000.0, grains_ = 50.0, energy_ = 0.0, level_ = 0.0, velocity_ = 0.0;
     double soundDecay_ = 0.0, systemDecay_ = 0.0, grainLevel_ = 1.0, push_ = 0.004;
+    double scale_ = 1.0, shell_ = 0.0, bend_ = 1.0;
     int stroke_ = 2000, position_ = -1;
     pfilt::Biquad band_[3];
     double gain_[3] {};

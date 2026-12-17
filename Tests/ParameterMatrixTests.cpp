@@ -3,7 +3,9 @@
 // byte-identical copy of the master; change it in reason-rack-extensions).
 // The device is the eight-slot engine as a front end drives it: normalised
 // controls in PerecControls.h's order, MIDI at its sample. The four-slot
-// device is the same engine with fewer slots.
+// device is the same engine with fewer slots. Its mod wheel is held full:
+// the phrases send no CC 1, and a wheel at rest would leave every Mod amount
+// silent.
 
 #include "DSP/PerecPresets.h"
 #include "ParameterMatrix.h"
@@ -35,9 +37,17 @@ public:
         std::vector<Parameter> list;
         for (int i = 0; i < kCount; ++i)
         {
-            const std::string id = i < kSlots * kPerSlot
-                                       ? "slot" + std::to_string(i / kPerSlot + 1) + "_" + kSlotControlSuffix[i % kPerSlot]
-                                       : kDeviceControlId[i - kSlots * kPerSlot];
+            std::string id;
+            if (i < kSlots * kPerSlot)
+                id = "slot" + std::to_string(i / kPerSlot + 1) + "_" + kSlotControlSuffix[i % kPerSlot];
+            else if (i < AmountBase(kSlots))
+                id = kDeviceControlId[i - kSlots * kPerSlot];
+            else
+            {
+                const int a = i - AmountBase(kSlots);
+                id = "slot" + std::to_string(a / kAmountsPerSlot + 1) + "_" + kTargetSuffix[a % kAmountsPerSlot / kAmounts] +
+                     "_" + kAmountSuffix[a % kAmounts];
+            }
             list.push_back({id, i < kSlots * kPerSlot && i % kPerSlot == kModel ? kModelSteps : 0, Default(i)});
         }
         return list;
@@ -48,6 +58,7 @@ public:
     void Prepare(double sampleRate, int) override
     {
         engine_->Prepare(sampleRate);
+        engine_->SetModWheel(1.0);
         Apply();
     }
 
@@ -110,10 +121,24 @@ public:
     {
         ReachRule rule;
         const int i = static_cast<int>(index);
-        if (i >= kSlots * kPerSlot)
+        if (i >= kSlots * kPerSlot && i < AmountBase(kSlots))
             return rule; // Room and Volume act on everything sounding.
-        const int slot = i / kPerSlot, control = i % kPerSlot;
+        // An amount follows the rule of the control it moves, its target.
+        const bool amount = i >= AmountBase(kSlots);
+        const int a = i - AmountBase(kSlots);
+        const int slot = amount ? a / kAmountsPerSlot : i / kPerSlot;
+        const int target = a % kAmountsPerSlot / kAmounts;
+        const int control = !amount ? i % kPerSlot
+                            : target < kParams ? kKnob1 + target
+                            : target == Engine::kLevelTarget ? kLevel : kPan;
         const Model model = ModelFromNormalized(values_[slot * kPerSlot + kModel]);
+        // An amount sweeps its target's whole range: the target starts at
+        // the end the amount moves it away from. A Level amount then plays
+        // the Level from 1 to the held chord's velocity (100) or the
+        // probes' loudest (127) times the amount, the wheel being full.
+        const double from = value < 0.5f ? 1.0 : 0.0;
+        const double played = !amount ? value : from + (2.0 * value - 1.0) * (a % kAmounts == kVel ? 100.0 / 127.0 : 1.0);
+        const double loudest = !amount ? value : from + (2.0 * value - 1.0);
         // Every key plays the slot under test: the reach phrase's keys would
         // otherwise reach only some of the slots. A value that silences the
         // slot would leave T nothing but digital silence, against which the
@@ -123,7 +148,7 @@ public:
         // holds the claves alone. Claves are over within 0.2 s, so they mask
         // neither the held window nor the probes' tails.
         const bool silences = (control == kModel && ModelFromNormalized(value) == Model::Empty) ||
-                              (control == kLevel && value <= 0.0f);
+                              (control == kLevel && pmath::Min(played, loudest) <= 0.0);
         const int companion = (slot + kSlots / 2) % kSlots;
         for (int s = 0; s < kSlots; ++s)
             if (s != slot)
@@ -131,6 +156,8 @@ public:
                                      static_cast<float>(ModelToNormalized(silences && s == companion ? Model::Claves
                                                                                                      : Model::Empty))});
         const auto knob = [&](int k) { return static_cast<std::size_t>(slot * kPerSlot + kKnob1 + k); };
+        if (amount)
+            rule.with.push_back({static_cast<std::size_t>(slot * kPerSlot + control), static_cast<float>(from)});
         const bool ringingKnob = control >= kKnob1 && control <= kKnob4 && Info(model).params[control - kKnob1].ringing;
 
         if (control == kModel)

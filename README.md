@@ -6,10 +6,11 @@ its own modes, the air inside a shell or a pot answers it, snare wires and
 jingles rattle against it, and a stick, mallet or hand lands on it through a
 Hertz contact that decides how bright the stroke is. It plays in slots, as a
 drum machine does: four or eight slots, each holding one model with four
-knobs of its own, repeated up the keyboard. This repository holds the
-JUCE-free C++17 engine, its tools and its tests. Perec is being built as two
-Rack Extensions for Reason, Perec 4 and Perec 8, which play this engine; a
-plug-in front end is not built yet, and this repository has no release.
+knobs of its own, repeated up the keyboard, and each knob, Level and Pan can
+follow velocity and the mod wheel. This repository holds the JUCE-free C++17
+engine, its tools and its tests. Perec is being built as a Rack Extension for
+Reason, Perec 4, which plays this engine's four-slot form; a plug-in front
+end is not built yet, and this repository has no release.
 
 ## Audio demos
 
@@ -43,6 +44,16 @@ WAVs are rendered and committed by hand after a change that alters them.
 
 ## Version history
 
+### 0.2.0 — 2026-12-17 — the wheels, and velocity and the mod wheel on every knob
+
+- Pitch bend bends every slot up to two semitones either way, strokes
+  already ringing included, gliding over a few milliseconds.
+- Every knob, Level and Pan of a slot has a Vel and a Mod amount: the target
+  plays at knob + Vel × velocity + Mod × wheel, held to its range. Level and
+  Pan moved by a stroke's velocity take that stroke's value at once.
+- The amounts are new controls after Room and Volume, all at none, so a
+  0.1.0 session or patch loads and plays as before.
+
 ### 0.1.0 — 2026-12-16 — first pass: 24 models, eight kits
 
 - The 24 models the owner kept by ear over four listening rounds
@@ -72,6 +83,18 @@ eight, C to G play slots 1 to 8 and G♯ to B slots 1 to 4. A key whose slot is
 empty plays the nearest filled slot before it, wrapping from the first to the
 last, so every key sounds while any slot holds a model. Velocity is the
 speed of the stroke; there is no note-off, as a struck object has none.
+
+**Velocity, the wheels.** Each slot's four knobs, Level and Pan have a Vel
+and a Mod amount, from -1 to 1 of the target's range, as a mod matrix adds
+its sources: the target plays at knob + Vel × velocity + Mod × wheel, with
+the slot's last stroke's velocity and the mod wheel from 0 to 1, held to
+0..1. A knob moved so acts as if turned by hand, on the ringing object or
+from the next stroke as below, so velocity on a size or a tuning builds an
+object for each stroke while the one before rings on. Level and Pan follow a
+stroke's velocity at once, so its attack is heard at its own level; moved by
+a knob or the wheel, they glide over 2.5 ms. The pitch wheel bends every
+slot by up to two semitones either way, retuning each ringing mode in place
+with its phase and amplitude kept, as a hand pressing a head would.
 
 **One object per slot.** A slot holds one physical object, as the real
 instrument is one: a new stroke lands on whatever is still ringing, and two
@@ -145,8 +168,11 @@ Every model's level at its defaults is calibrated to the same peak
   300-500 Hz; the kendang's kempyang is dominated by its (1,1) mode and by
   the bem ringing through the shared air; the teponaztli was measured against
   other slit drums only.
-- **Not played:** pitch bend, the mod wheel and aftertouch do nothing, and a
-  stroke's position comes from its knob, not from the keyboard.
+- **Not played:** aftertouch does nothing, and a stroke's position comes
+  from its knob, not from the keyboard. The pitch wheel's range is fixed at
+  two semitones.
+- **One velocity per slot.** Velocity moves a slot's targets, not one
+  stroke's, so strokes landing on a slot together take the last one's.
 - No plug-in front end, so no editor screenshot.
 
 ## Build
@@ -164,9 +190,11 @@ ctest --test-dir build-dsp -L unit --output-on-failure
 
 `Perec.Engine` checks the key map, that every knob reaches the ringing object
 or the next stroke as `PerecModels.h` says, model changes, block-size
-invariance, the kits, MIDI, odd sample rates and that nothing allocates
-while playing; `Perec.ParameterReach` that every control of the eight-slot
-device reaches held and new strokes after long play; `Perec.Levels`
+invariance, the kits, MIDI, the pitch wheel's pitch on new and ringing
+strokes, that velocity and the mod wheel move every target as a hand would,
+odd sample rates and that nothing allocates while playing;
+`Perec.ParameterReach` that every control of the eight-slot device reaches
+held and new strokes after long play; `Perec.Levels`
 (`audio`) that every model's calibration still holds. `Perec.ParameterMatrix`
 (`fuzz`) and `Perec.DspFuzz` (Clang, `-DPEREC_BUILD_FUZZER=ON`) push every
 control to its extremes and the engine's input to garbage.

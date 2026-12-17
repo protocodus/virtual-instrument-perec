@@ -26,6 +26,10 @@ public:
     // new size or tuning), which only a new Prepare builds.
     virtual bool Update(const double* params) = 0;
     virtual void Strike(double velocity01) = 0;
+    // The player's pitch bend, a frequency ratio (1: none): every resonance
+    // the object tunes moves by it, ringing or not, keeping its phase and
+    // amplitude. A newly prepared object is unbent.
+    virtual void Bend(double ratio) = 0;
     // Adds one sample of dry stereo output.
     virtual void Process(double& left, double& right) = 0;
 };
